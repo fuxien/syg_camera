@@ -37,7 +37,7 @@ h2{font-size:20px;margin:18px 0 8px}
 <div class="kart">
 <label for="ad">Deney adı</label><input id="ad" placeholder="ör. P2 foto1" autocomplete="off">
 <div class="satir2">
-<div><label for="paraCap">Referans para çapı (mm)</label><input id="paraCap" type="number" inputmode="decimal" step="0.01" value="26"></div>
+<div><label for="paraCap">Referans çapı (mm)</label><input id="paraCap" type="number" inputmode="decimal" step="0.01" value="26"></div>
 <div><label for="nokta">Nokta sayısı</label><select id="nokta"><option>72</option><option selected>144</option><option>360</option></select></div>
 </div>
 <label style="display:flex;gap:10px;align-items:center;color:var(--ink);margin-top:14px"><input type="checkbox" id="parcaKucuk" style="width:22px;min-height:22px"> Parça paradan küçük</label>
@@ -46,7 +46,7 @@ h2{font-size:20px;margin:18px 0 8px}
 <div class="kart small mute">
 <b style="color:var(--ink)">Hazırlık</b><br>
 1. Parçayı düz, tek renkli, parçadan belirgin farklı renkte bir zemine koyun.<br>
-2. Yanına, ona değmeyecek şekilde, çapını kumpasla ölçtüğünüz bir madeni para koyun ve çapı yukarıya yazın.<br>
+2. Yanına, ona değmeyecek şekilde, çapını kumpasla ölçtüğünüz mat bir referans disk (ya da madeni para) koyun ve çapı yukarıya yazın. Referansın üst yüzü parçanın üst yüzüyle aynı yükseklikte olmalı.<br>
 3. Flaş kullanmayın, iki yandan ışık verin.<br>
 4. Telefonu parçanın üstünde, ekranı yukarı bakacak şekilde yere paralel tutun.
 </div>
@@ -265,7 +265,7 @@ function yon(e){if(e.beta==null||e.gamma==null)return;sensorVar=true;const b=e.b
 function oynama(){const z=performance.now();if(gecmis.length&&z-gecmis[gecmis.length-1].z>500)return 0;if(gecmis.length<3)return 99;const bs=gecmis.map(x=>x.b),gs=gecmis.map(x=>x.g);return Math.max(Math.max(...bs)-Math.min(...bs),Math.max(...gs)-Math.min(...gs));}
 
 // ===== Kamera =====
-let akim=null,canliZaman=null,sonCanli=null,hazirSure=0,cekiliyor=false,canliDurum=[];
+let fotoUzunKenar=0,akim=null,canliZaman=null,sonCanli=null,hazirSure=0,cekiliyor=false,canliDurum=[];
 const kucuk=document.createElement('canvas'),kctx=kucuk.getContext('2d',{willReadFrequently:true});
 async function kameraBaslat(){ayarSakla();$('girisDurum').textContent='';
   try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function')await DeviceOrientationEvent.requestPermission();}catch(e){}
@@ -274,6 +274,7 @@ async function kameraBaslat(){ayarSakla();$('girisDurum').textContent='';
   try{akim=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false});}
   catch(e){$('girisDurum').textContent='Kamera açılamadı: '+(e&&e.name==='NotAllowedError'?'izin verilmedi. Tarayıcı ayarlarından kamera iznini açın.':'bu cihazda kullanılamıyor.');return;}
   const v=$('video');v.srcObject=akim;try{await v.play();}catch(e){}
+  fotoUzunKenar=0;try{if('ImageCapture' in window){const pc=await new ImageCapture(akim.getVideoTracks()[0]).getPhotoCapabilities();if(pc&&pc.imageWidth&&pc.imageWidth.max)fotoUzunKenar=Math.max(pc.imageWidth.max,pc.imageHeight?pc.imageHeight.max:0);}}catch(e){}
   ekran('ekKamera');hazirSure=0;canliZaman=setInterval(canliKontrol,350);requestAnimationFrame(ortuCiz);}
 function kameraKapat(){clearInterval(canliZaman);canliZaman=null;if(akim){akim.getTracks().forEach(t=>t.stop());akim=null;}}
 function canliKontrol(){const v=$('video');if(!v.videoWidth||cekiliyor)return;
@@ -290,7 +291,10 @@ function canliKontrol(){const v=$('video');if(!v.videoWidth||cekiliyor)return;
     else if(oran<0.3)L.push(['Kadraj','dikkat','Parça küçük görünüyor. Telefonu yaklaştırın.']);
     else if(oran>0.8)L.push(['Kadraj','dikkat','Parça çok büyük; para da sığacak kadar uzaklaşın.']);
     else L.push(['Kadraj','iyi','']);
-    L.push(['Para',k.referans?'iyi':'kotu',k.referans?'':'Referans para görünmüyor. Parçanın yanına koyun.']);
+    const R=k.referans,pe=R?R.egiklik-(sensorVar?egim.t:0):0;
+    L.push(['Para',!R?'kotu':pe>6?'dikkat':'iyi',!R?'Referans para görünmüyor. Parçanın yanına koyun.':pe>6?'Paranın şekli bozuk görünüyor (parlama ya da gölge). Işığı değiştirin.':'']);
+    if(R){const fotoUzun=fotoUzunKenar||Math.max(v.videoWidth,v.videoHeight),olcekC=Math.min(4000,fotoUzun)/Math.max(W,H),pxmmT=2*R.a*olcekC/(+$('paraCap').value||26);
+      L.push(['Çözünürlük',pxmmT>=14?'iyi':pxmmT>=8?'dikkat':'kotu',pxmmT>=14?'':'1 mm ≈ '+fmt(pxmmT,0)+' piksel. Telefonu yaklaştırın, parayı parçaya yakın koyun.']);}
     L.push(['Kontrast',k.kontrast>=100?'iyi':k.kontrast>=40?'dikkat':'kotu',k.kontrast>=100?'':'Parça zeminden zor ayrılıyor; farklı renkte zemin kullanın.']);}
   canliDurum=L;const hazir=L.every(x=>x[1]==='iyi'||x[1]==='yok');
   $('cipler').innerHTML=L.map(x=>`<span class="cip"><i class="${x[1]}"></i>${x[0]}</span>`).join('');
@@ -312,9 +316,9 @@ function ortuCiz(){if(!akim)return;const c=$('ortu'),v=$('video'),dpr=window.dev
 async function cek(){if(cekiliyor||!akim)return;cekiliyor=true;$('ipucu').textContent='Fotoğraf çekiliyor…';
   const v=$('video'),sensorEgim=sensorVar&&egim?egim.t:null;let bmp=null;
   try{if('ImageCapture' in window){const ic=new ImageCapture(akim.getVideoTracks()[0]);let bl;try{bl=await ic.takePhoto({fillLightMode:'off'});}catch(e){bl=await ic.takePhoto();}bmp=await createImageBitmap(bl);}}catch(e){bmp=null;}
-  const w=bmp?bmp.width:v.videoWidth,h=bmp?bmp.height:v.videoHeight,m=Math.min(1,2000/Math.max(w,h)),c=document.createElement('canvas');
+  const w=bmp?bmp.width:v.videoWidth,h=bmp?bmp.height:v.videoHeight,m=Math.min(1,4000/Math.max(w,h)),c=document.createElement('canvas');
   c.width=Math.round(w*m);c.height=Math.round(h*m);c.getContext('2d').drawImage(bmp||v,0,0,c.width,c.height);
-  const canliOzet=canliDurum.map(x=>x[0]+':'+x[1]).join(' ');kameraKapat();cekiliyor=false;olc(c,{sensorEgim,kaynak:'kamera',canliOzet});}
+  const canliOzet=canliDurum.map(x=>x[0]+':'+x[1]).join(' ');kameraKapat();cekiliyor=false;olc(c,{sensorEgim,kaynak:'kamera',canliOzet,hamBoyut:w+'×'+h});}
 
 // ===== Ölçüm =====
 let sonOlcum=null;
@@ -325,7 +329,8 @@ function olc(c,meta){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFre
   if(!k)return hata('Parça bulunamadı. Zemin düz ve parçadan belirgin farklı renkte olmalı.');
   const ref=k.referans;if(!ref)return hata('Referans para bulunamadı. Parayı parçanın yanına, ona değmeyecek şekilde koyun.');
   const Dp=+$('paraCap').value;if(!(Dp>0))return hata('Referans paranın çapını girin.');
-  const N=+$('nokta').value,pxHam=ornekle(k.nokta,N),px=egiklikDuzelt(pxHam,ref),rl=lsc(egiklikDuzelt(ref.nokta,ref)),s=Dp/(2*rl.yaricap);
+  const e=ref.egiklik,se=meta.sensorEgim,bozuk=se!=null?(e-se>6):(e>12),duzelt=!bozuk&&e>0.5;
+  const N=+$('nokta').value,pxHam=ornekle(k.nokta,N),px=duzelt?egiklikDuzelt(pxHam,ref):pxHam,rl=lsc(duzelt?egiklikDuzelt(ref.nokta,ref):ref.nokta),s=Dp/(2*rl.yaricap);
   const mm=px.map(p=>[p[0]*s,-p[1]*s]),S=syg(mm),L=lsc(mm),Z=mzc(mm),K=kumpas(mm),pxmm=1/s,D=2*L.yaricap;
   // Çekim kontrolü (masaüstü analizörle aynı eşikler)
   const Q=[],q=(a,d,m)=>Q.push([a,d,m]);
@@ -335,12 +340,13 @@ function olc(c,meta){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFre
   q('Kontrast',k.kontrast<40?'kotu':k.kontrast<100?'dikkat':'iyi',k.kontrast<100?'Kontrast düşük.':'Parça zeminden iyi ayrılıyor.');
   q('Gölge',k.golge>10?'dikkat':'iyi',k.golge>10?'Parçanın etrafında gölge olabilir.':'Gölge yok.');
   q('Aydınlatma',!k.kenaraDegen&&k.isikFarki>40?'dikkat':'iyi',!k.kenaraDegen&&k.isikFarki>40?'Zeminin aydınlığı düzensiz.':'Zemin düzgün aydınlatılmış.');
-  const e=ref.egiklik;q('Eğiklik (para)',ref.kenaraDegen?'dikkat':e>8?'kotu':e>2?'dikkat':'iyi',`Para ${fmt(e,1)}° eğiklik gösteriyor; sonuçlar buna göre düzeltildi.`);
+  if(bozuk)q('Para şekli','dikkat',`Para ${fmt(e,1)}° eğikmiş gibi basık görünüyor`+(se!=null?` ama telefon ${fmt(se,1)}° eğikti`:'')+'. Büyük olasılıkla parlama ya da gölge paranın kenarını bozuyor; bu yüzden eğiklik düzeltmesi UYGULANMADI. Mat bir referans (basılmış disk) kullanın.');
+  else q('Eğiklik (para)',ref.kenaraDegen?'dikkat':e>8?'kotu':e>2?'dikkat':'iyi',duzelt?`Para ${fmt(e,1)}° eğiklik gösteriyor; sonuçlar buna göre düzeltildi.`:'Eğiklik yok.');
   if(meta.sensorEgim!=null)q('Eğim (sensör)',meta.sensorEgim<1.5?'iyi':meta.sensorEgim<3?'dikkat':'kotu',`Çekim anında telefon ${fmt(meta.sensorEgim,1)}° eğikti.`);
   const pk=S.deger/s;if(pk<2)q('Çözünürlük sınırı','dikkat',`SYG ${fmt(pk,2)} piksel; sonucu "${fmt(2*s,2)} mm'den küçük" diye raporlayın.`);
   const genel=Q.some(x=>x[1]==='kotu')?'kotu':Q.some(x=>x[1]==='dikkat')?'dikkat':'iyi';
   sonOlcum={tarih:new Date().toLocaleString('tr-TR'),ad:$('ad').value.trim(),kaynak:meta.kaynak,N:mm.length,paraCap:Dp,pxmm,cap:D,syg:S.deger,lsc:L.deger,mzc:Z.deger,kumpas:K.deger,
-    goreli:1000*S.deger/D,mzcFark:S.deger>1e-9?100*(S.deger-Z.deger)/S.deger:0,paraEgim:e,sensorEgim:meta.sensorEgim,genel,uyarilar:Q.filter(x=>x[1]==='kotu'||x[1]==='dikkat').map(x=>x[0]+': '+x[2]).join(' | '),
+    goreli:1000*S.deger/D,mzcFark:S.deger>1e-9?100*(S.deger-Z.deger)/S.deger:0,paraEgim:e,duzeltme:duzelt?'evet':'hayır',goruntu:meta.hamBoyut||(W+'×'+H),sensorEgim:meta.sensorEgim,genel,uyarilar:Q.filter(x=>x[1]==='kotu'||x[1]==='dikkat').map(x=>x[0]+': '+x[2]).join(' | '),
     noktalar:mm.map((p,i)=>[+p[0].toFixed(4),+p[1].toFixed(4),+S.sapmalar[i].toFixed(5)])};
   // Fotoğraf + kenar çizimi
   const f=$('sonucFoto');f.width=W;f.height=H;const fg=f.getContext('2d');fg.drawImage(c,0,0);const lw=Math.max(2,W/400);
@@ -349,7 +355,7 @@ function olc(c,meta){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFre
   const metin={iyi:['Ölçüm koşulları iyi','Sonuç güvenilir.'],dikkat:['Dikkat','Sarı uyarıları kayıtta not edin ya da yeniden çekin.'],kotu:['Yeniden çekin','Kırmızı uyarılar sonucu bozuyor.']}[genel];
   $('sonucHukum').className='hukum '+genel;$('sonucHukum').innerHTML=`<b>${metin[0]}</b>${metin[1]}`;
   $('sonucSyg').innerHTML=S.deger<0.1?fmt(S.deger*1000,1)+'<small>µm</small>':fmt(S.deger)+'<small>mm</small>';
-  const r=[['LSC (en küçük kareler)',uz(L.deger)],['MZC (minimum bölge)',uz(Z.deger)],['Kumpas (6 yön)',uz(K.deger)],['Göreli yuvarlaklık',fmt(sonOlcum.goreli,1)+' ‰'],['MZC farkı',fmt(sonOlcum.mzcFark,1)+' %'],['Ortalama çap',fmt(D,2)+' mm'],['Ölçek',fmt(pxmm,1)+' piksel/mm']];
+  const r=[['LSC (en küçük kareler)',uz(L.deger)],['MZC (minimum bölge)',uz(Z.deger)],['Kumpas (6 yön)',uz(K.deger)],['Göreli yuvarlaklık',fmt(sonOlcum.goreli,1)+' ‰'],['MZC farkı',fmt(sonOlcum.mzcFark,1)+' %'],['Ortalama çap',fmt(D,2)+' mm'],['Ölçek',fmt(pxmm,1)+' piksel/mm'],['Görüntü',(meta.hamBoyut||W+'×'+H)+(meta.hamBoyut&&meta.hamBoyut!==W+'×'+H?' → '+W+'×'+H:'')]];
   $('sonucTablo').innerHTML=r.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('');
   $('sonucKalite').innerHTML=Q.map(x=>`<div><i class="${x[1]}"></i><span><b>${x[0]}</b> · ${esc(x[2])}</span></div>`).join('');
   sonFoto=c;$('kaydet').disabled=false;$('kaydet').textContent='Kaydet';}
@@ -379,7 +385,7 @@ $('kayitListe').addEventListener('click',async e=>{const p=e.target.closest('[da
 function indir(blob,ad){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=ad;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
 $('csvIndir').addEventListener('click',async()=>{const a=await tumu();if(!a.length)return;
   const B=[['No','id'],['Tarih','tarih'],['Deney','ad'],['Kaynak','kaynak'],['Nokta','N'],['Para çapı (mm)','paraCap'],['Piksel/mm','pxmm'],['Ortalama çap (mm)','cap'],['SYG (mm)','syg'],['LSC (mm)','lsc'],['MZC (mm)','mzc'],['Kumpas (mm)','kumpas'],
-    ['Göreli (‰)','goreli'],['MZC farkı (%)','mzcFark'],['Para eğikliği (°)','paraEgim'],['Sensör eğimi (°)','sensorEgim'],['Çekim kontrolü','genel'],['Uyarılar','uyarilar']];
+    ['Göreli (‰)','goreli'],['MZC farkı (%)','mzcFark'],['Para eğikliği (°)','paraEgim'],['Eğiklik düzeltmesi','duzeltme'],['Görüntü','goruntu'],['Sensör eğimi (°)','sensorEgim'],['Çekim kontrolü','genel'],['Uyarılar','uyarilar']];
   const h=v=>{if(v==null)return'';const t=typeof v==='number'?String(+v.toFixed(6)).replace('.',','):String(v);return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
   indir(new Blob(['﻿'+[B.map(b=>b[0]).join(';'),...a.map(k=>B.map(b=>h(k[b[1]])).join(';'))].join('\n')],{type:'text/csv'}),'SYG_kamera_olcumler.csv');});
 $('hepsiniSil').addEventListener('click',async e=>{const b=e.currentTarget;if(b.dataset.onay!=='1'){b.dataset.onay='1';b.textContent='Emin misiniz? Tekrar dokunun';return;}
@@ -395,8 +401,8 @@ $('sonucGeri').addEventListener('click',()=>ekran('ekGiris'));
 $('kayitlarAc').addEventListener('click',()=>{listele();ekran('ekKayitlar');});
 $('kayitGeri').addEventListener('click',()=>ekran('ekGiris'));
 $('galeri').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;ayarSakla();const u=URL.createObjectURL(f),im=new Image();
-  im.onload=()=>{const m=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*m);c.height=Math.round(im.naturalHeight*m);
-    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);olc(c,{sensorEgim:null,kaynak:'galeri'});};
+  im.onload=()=>{const m=Math.min(1,4000/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*m);c.height=Math.round(im.naturalHeight*m);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);olc(c,{sensorEgim:null,kaynak:'galeri',hamBoyut:im.naturalWidth+'×'+im.naturalHeight});};
   im.onerror=()=>{$('girisDurum').textContent='Fotoğraf açılamadı.';};im.src=u;e.target.value='';});
 }
 </script>
