@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141517">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>SYG Kamera</title>
+<style>
+/* VOICE: saha ölçüm aleti; IDEA: dijital su terazili kamera; COLOUR: grafit zemin, turuncu ibre, yeşil/sarı/kırmızı durum */
+:root{--bg:#141517;--panel:#1d1f22;--ink:#ececee;--mute:#9a9ea6;--line:#33363b;--acc:#ff4f00;--iyi:#1e9e57;--dikkat:#e0a020;--kotu:#d63a2b}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button.ana{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:disabled{opacity:.45}
+input,select{min-height:48px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:#101113;width:100%}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+.ekran{display:none;min-height:100%;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+.ekran.acik{display:block}
+h1{font-size:30px;line-height:1.1;margin:8px 0 6px;font-weight:600}
+h2{font-size:20px;margin:18px 0 8px}
+.mute{color:var(--mute)}.small{font-size:14px}
+.kart{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.satir2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dugmeler{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.dugmeler button{flex:1 1 140px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<!-- ===== Giriş ===== -->
+<section class="ekran acik" id="ekGiris">
+<h1>SYG Kamera</h1>
+<p class="mute">Parçanın yuvarlaklık hatasını telefon kamerasıyla ölçer. Telefon düz, sabit ve parça kadrajda doğru durana kadar çekime izin vermez.</p>
+<div class="kart">
+<label for="ad">Deney adı</label><input id="ad" placeholder="ör. P2 foto1" autocomplete="off">
+<div class="satir2">
+<div><label for="paraCap">Referans para çapı (mm)</label><input id="paraCap" type="number" inputmode="decimal" step="0.01" value="26"></div>
+<div><label for="nokta">Nokta sayısı</label><select id="nokta"><option>72</option><option selected>144</option><option>360</option></select></div>
+</div>
+<label style="display:flex;gap:10px;align-items:center;color:var(--ink);margin-top:14px"><input type="checkbox" id="parcaKucuk" style="width:22px;min-height:22px"> Parça paradan küçük</label>
+<label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="otoCek" checked style="width:22px;min-height:22px"> Her şey yeşil olunca otomatik çek</label>
+</div>
+<div class="kart small mute">
+<b style="color:var(--ink)">Hazırlık</b><br>
+1. Parçayı düz, tek renkli, parçadan belirgin farklı renkte bir zemine koyun.<br>
+2. Yanına, ona değmeyecek şekilde, çapını kumpasla ölçtüğünüz bir madeni para koyun ve çapı yukarıya yazın.<br>
+3. Flaş kullanmayın, iki yandan ışık verin.<br>
+4. Telefonu parçanın üstünde, ekranı yukarı bakacak şekilde yere paralel tutun.
+</div>
+<div class="dugmeler">
+<button class="ana" id="baslat">Kamerayı başlat</button>
+<button id="kayitlarAc">Kayıtlar <span id="kayitSay"></span></button>
+</div>
+<div class="dugmeler"><label class="dugme-dosya" style="flex:1 1 140px;margin:0"><span style="display:flex;min-height:48px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font-size:16px">Galeriden fotoğraf seç</span><input id="galeri" type="file" accept="image/*" style="display:none"></label></div>
+<p id="girisDurum" class="small" style="color:var(--dikkat);min-height:1.5em"></p>
+</section>
+
+<!-- ===== Kamera ===== -->
+<style>
+#ekKamera{padding:0;position:fixed;inset:0;background:#000}
+#video,#ortu{position:absolute;inset:0;width:100%;height:100%}
+#video{object-fit:contain}
+.ust{position:absolute;left:0;right:0;top:0;padding:max(10px,env(safe-area-inset-top)) 14px 10px;display:flex;justify-content:space-between;align-items:center;gap:10px;background:linear-gradient(#000c,#0000)}
+.terazi{display:flex;align-items:center;gap:10px}
+.terazi svg{width:62px;height:62px}
+.terazi b{font-size:22px;font-variant-numeric:tabular-nums}
+.alt{position:absolute;left:0;right:0;bottom:0;padding:10px 12px max(14px,env(safe-area-inset-bottom));background:linear-gradient(#0000,#000d 30%)}
+.cipler{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:10px}
+.cip{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:#000a;font-size:13.5px;border:1px solid #fff2}
+.cip i{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+.cip i.iyi{background:var(--iyi)}.cip i.dikkat{background:var(--dikkat)}.cip i.kotu{background:var(--kotu)}
+.cekim{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#deklansor{width:78px;height:78px;border-radius:50%;border:5px solid #fff;background:var(--kotu);padding:0;min-height:0;transition:background .2s}
+#deklansor.hazir{background:var(--iyi)}
+#ipucu{text-align:center;font-size:15px;min-height:1.4em;margin-bottom:6px;text-shadow:0 1px 3px #000}
+</style>
+<section class="ekran" id="ekKamera">
+<video id="video" playsinline muted autoplay></video>
+<canvas id="ortu"></canvas>
+<div class="ust">
+<div class="terazi"><svg viewBox="0 0 62 62" aria-label="Su terazisi"><circle cx="31" cy="31" r="29" fill="#0008" stroke="#fff6" stroke-width="2"/><circle cx="31" cy="31" r="7" fill="none" stroke="#fff" stroke-width="1.5"/><circle id="kabarcik" cx="31" cy="31" r="6" fill="var(--mute)"/></svg>
+<div><b id="egimYazi">–</b><div class="small" style="color:#ddd">eğim</div></div></div>
+<button id="kameraGeri" style="min-height:40px;background:#0008;border-color:#fff3">Kapat</button>
+</div>
+<div class="alt">
+<div id="ipucu"></div>
+<div class="cipler" id="cipler"></div>
+<div class="cekim"><span style="width:90px" class="small mute" id="sayac"></span><button id="deklansor" aria-label="Fotoğraf çek"></button><button id="zorla" style="width:90px;min-height:40px;font-size:13px;background:#0008;border-color:#fff3">Yine de çek</button></div>
+</div>
+</section>
+
+<!-- ===== Sonuç ===== -->
+<style>
+#sonucFoto{width:100%;border-radius:12px;display:block;background:#000}
+.hukum{border-radius:14px;padding:12px 14px;margin:12px 0;color:#fff}
+.hukum b{font-size:20px;display:block}
+.hukum.iyi{background:#1e7a46}.hukum.dikkat{background:#9a6a10}.hukum.kotu{background:#a8302a}
+.buyuk{font-size:54px;font-weight:600;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+.buyuk small{font-size:20px;margin-left:6px;font-weight:400}
+.tablo{width:100%;border-collapse:collapse;font-size:15px}
+.tablo td{padding:8px 4px;border-bottom:1px solid var(--line)}
+.tablo td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.liste div{display:grid;grid-template-columns:12px 1fr;gap:4px 10px;padding:6px 0;font-size:14px}
+.liste i{width:10px;height:10px;border-radius:50%;margin-top:6px}
+.liste i.iyi{background:var(--iyi)}.liste i.dikkat{background:var(--dikkat)}.liste i.kotu{background:var(--kotu)}.liste i.yok{background:var(--line)}
+</style>
+<section class="ekran" id="ekSonuc">
+<h2 style="margin-top:4px">Ölçüm sonucu</h2>
+<canvas id="sonucFoto" width="800" height="600"></canvas>
+<div class="hukum" id="sonucHukum"></div>
+<div class="kart"><div class="small mute">Simson Yuvarlaklık Göstergesi (SYG)</div><div class="buyuk" id="sonucSyg">–</div>
+<table class="tablo" id="sonucTablo"></table></div>
+<div class="kart"><b>Çekim kontrolü</b><div class="liste" id="sonucKalite"></div></div>
+<div class="dugmeler"><button class="ana" id="kaydet">Kaydet</button><button id="tekrar">Yeniden çek</button></div>
+<div class="dugmeler"><button id="sonucGeri">Ana ekran</button></div>
+</section>
+
+<!-- ===== Kayıtlar ===== -->
+<style>
+.kayit{display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.kayit img{width:72px;height:54px;object-fit:cover;border-radius:8px;background:#000}
+.kayit .s{font-variant-numeric:tabular-nums}
+.kayit .k{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.kayit .k button{min-height:36px;padding:0 10px;font-size:14px}
+</style>
+<section class="ekran" id="ekKayitlar">
+<h2 style="margin-top:4px">Kayıtlar</h2>
+<p class="small mute">Ölçümler bu telefonda saklanır. CSV dosyasını Excel'de açabilir, fotoğrafları paylaşıp masaüstündeki SYG Analizörü'ne de yükleyebilirsiniz.</p>
+<div class="dugmeler"><button class="ana" id="csvIndir">CSV indir</button><button id="kayitGeri">Ana ekran</button></div>
+<div id="kayitListe"></div>
+<p id="kayitBos" class="mute">Henüz kayıt yok.</p>
+<div class="dugmeler"><button id="hepsiniSil" style="color:var(--kotu)">Tüm kayıtları sil</button></div>
+</section>
+<script>
+// ===== SYG çekirdek: geometri =====
+function dikmeAyagi(P,A,B){const dx=B[0]-A[0],dy=B[1]-A[1];const t=((P[0]-A[0])*dx+(P[1]-A[1])*dy)/(dx*dx+dy*dy);return [A[0]+t*dx,A[1]+t*dy];}
+function isaretliAlan(X,Y,Z){return ((Y[0]-X[0])*(Z[1]-X[1])-(Y[1]-X[1])*(Z[0]-X[0]))/2;}
+function uzak(P,Q){return Math.hypot(P[0]-Q[0],P[1]-Q[1]);}
+function cevrelYaricap(A,B,C){return uzak(B,C)*uzak(C,A)*uzak(A,B)/(4*Math.abs(isaretliAlan(A,B,C)));}
+function pedalOran(P,A,B,C){const D=dikmeAyagi(P,B,C),E=dikmeAyagi(P,C,A),F=dikmeAyagi(P,A,B);return isaretliAlan(D,E,F)/isaretliAlan(A,B,C);}
+function sapma(P,A,B,C){const s=pedalOran(P,A,B,C),R=cevrelYaricap(A,B,C);return R*(Math.sqrt(Math.max(0,1-4*s))-1);}
+function syg(pts){const N=pts.length,top=new Float64Array(N);
+  for(let i=0;i<N;i++){const A=pts[i],B=pts[(i+Math.floor(N/3))%N],C=pts[(i+Math.floor(2*N/3))%N];
+    for(let j=0;j<N;j++) top[j]+=sapma(pts[j],A,B,C);}
+  const ort=Array.from(top,v=>v/N);return {deger:Math.max(...ort)-Math.min(...ort),sapmalar:ort};}
+function lsc(pts){ // En küçük kareler çemberi: önce cebirsel (Kasa) tahmin, sonra Gauss-Newton ile dik uzaklıklara göre (ISO/NIST tanımı)
+  let S=[[0,0,0],[0,0,0],[0,0,0]],b=[0,0,0];
+  for(const [x,y] of pts){const v=[x,y,1],rhs=-(x*x+y*y);for(let i=0;i<3;i++){b[i]+=v[i]*rhs;for(let j=0;j<3;j++)S[i][j]+=v[i]*v[j];}}
+  const sol=coz3(S,b);let m=[-sol[0]/2,-sol[1]/2],R=Math.sqrt(Math.max(0,m[0]*m[0]+m[1]*m[1]-sol[2]));
+  for(let it=0;it<30;it++){const A=[[0,0,0],[0,0,0],[0,0,0]],g=[0,0,0];
+    for(const p of pts){const dx=p[0]-m[0],dy=p[1]-m[1],L=Math.hypot(dx,dy)||1e-12,J=[-dx/L,-dy/L,-1],e=L-R;
+      for(let i=0;i<3;i++){g[i]-=J[i]*e;for(let j=0;j<3;j++)A[i][j]+=J[i]*J[j];}}
+    const d=coz3(A,g);if(!d.every(isFinite))break;m=[m[0]+d[0],m[1]+d[1]];R+=d[2];
+    if(Math.max(Math.abs(d[0]),Math.abs(d[1]),Math.abs(d[2]))<1e-12*(1+R))break;}
+  const r=pts.map(p=>uzak(p,m));
+  return {deger:Math.max(...r)-Math.min(...r),merkez:m,yaricap:R};}
+function coz3(A,b){const M=A.map((r,i)=>[...r,b[i]]);for(let c=0;c<3;c++){let p=c;for(let r=c+1;r<3;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;[M[c],M[p]]=[M[p],M[c]];
+  for(let r=0;r<3;r++)if(r!==c){const f=M[r][c]/M[c][c];for(let k=c;k<4;k++)M[r][k]-=f*M[c][k];}}return [0,1,2].map(i=>M[i][3]/M[i][i]);}
+function mzc(pts,izgara=21,tur=6){let m=lsc(pts).merkez;const xs=pts.map(p=>p[0]);let g=0.05*(Math.max(...xs)-Math.min(...xs));
+  let enIyi=Infinity,enIyiM=m;
+  for(let t=0;t<tur;t++){for(let i=0;i<izgara;i++)for(let j=0;j<izgara;j++){const c=[m[0]-g+2*g*i/(izgara-1),m[1]-g+2*g*j/(izgara-1)];
+      let mx=-Infinity,mn=Infinity;for(const p of pts){const d=uzak(p,c);if(d>mx)mx=d;if(d<mn)mn=d;}
+      if(mx-mn<enIyi){enIyi=mx-mn;enIyiM=c;}}
+    m=enIyiM;g/=5;}
+  return {deger:enIyi,merkez:enIyiM};}
+function kumpas(pts,olcum=6){const N=pts.length,h=Math.floor(N/2);const caplar=[];
+  for(let k=0;k<olcum;k++){const i=Math.floor(k*h/olcum);caplar.push(uzak(pts[i],pts[i+h]));}
+  return {deger:(Math.max(...caplar)-Math.min(...caplar))/2,caplar};}
+
+// ===== Görüntü işleme =====
+function otsu(gray){const h=new Float64Array(256);for(const v of gray)h[v]++;const n=gray.length;let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];
+  let sB=0,wB=0,best=0,T=128;for(let t=0;t<256;t++){wB+=h[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*h[t];
+    const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)**2;if(v>best){best=v;T=t;}}return T+0.5;}
+// Görüntüyü arka plan / nesneler olarak ayırır.
+function bolutle(rgba,W,H){
+  const kr=[],kg=[],kb=[];const ekle=i=>{kr.push(rgba[4*i]);kg.push(rgba[4*i+1]);kb.push(rgba[4*i+2]);};
+  for(let x=0;x<W;x+=2){ekle(x);ekle((H-1)*W+x);}for(let y=0;y<H;y+=2){ekle(y*W);ekle(y*W+W-1);}
+  const ort=a=>{a.sort((p,q)=>p-q);return a[a.length>>1];};const bg=[ort(kr),ort(kg),ort(kb)];
+  const d=new Uint8Array(W*H);
+  for(let i=0;i<W*H;i++){const v=Math.hypot(rgba[4*i]-bg[0],rgba[4*i+1]-bg[1],rgba[4*i+2]-bg[2]);d[i]=v>255?255:v;}
+  const T=otsu(d);
+  const arka=new Uint8Array(W*H),yigin=new Int32Array(W*H);let sp=0;
+  const it=i=>{if(!arka[i]&&d[i]<T){arka[i]=1;yigin[sp++]=i;}};
+  for(let x=0;x<W;x++){it(x);it((H-1)*W+x);}for(let y=0;y<H;y++){it(y*W);it(y*W+W-1);}
+  while(sp){const p=yigin[--sp],x=p%W;if(x>0)it(p-1);if(x<W-1)it(p+1);if(p>=W)it(p-W);if(p<W*(H-1))it(p+W);}
+  const etiket=new Int32Array(W*H);const bil=[];let et=0;
+  for(let s0=0;s0<W*H;s0++){if(arka[s0]||etiket[s0])continue;et++;sp=0;yigin[sp++]=s0;etiket[s0]=et;
+    let n=0,sx=0,sy=0,sxx=0,syy=0,sxy=0,sd=0;
+    while(sp){const p=yigin[--sp];const x=p%W,y=(p-x)/W;n++;sx+=x;sy+=y;sxx+=x*x;syy+=y*y;sxy+=x*y;sd+=d[p];
+      for(const q of [x>0?p-1:-1,x<W-1?p+1:-1,p>=W?p-W:-1,p<W*(H-1)?p+W:-1])if(q>=0&&!arka[q]&&!etiket[q]){etiket[q]=et;yigin[sp++]=q;}}
+    if(n<200)continue;
+    const cx=sx/n,cy=sy/n,vxx=sxx/n-cx*cx,vyy=syy/n-cy*cy,vxy=sxy/n-cx*cy;
+    const tr=vxx+vyy,de=Math.sqrt(((vxx-vyy)/2)**2+vxy*vxy),l1=tr/2+de,l2=tr/2-de;
+    const aci=0.5*Math.atan2(2*vxy,vxx-vyy);             // büyük eksenin yönü
+    const a=2*Math.sqrt(l1),b=2*Math.sqrt(Math.max(l2,0)); // dolu elipsin yarı eksenleri
+    bil.push({et,n,cx,cy,a,b,oran:b/a,doluluk:n/(Math.PI*a*b),aci,ortD:sd/n});}
+  bil.sort((p,q)=>q.n-p.n);
+  let arkaD=0,arkaN=0;for(let i=0;i<W*H;i+=7)if(arka[i]){arkaD+=d[i];arkaN++;}
+  return {d,T,bg,etiket,bil,arkaD:arkaN?arkaD/arkaN:0};}
+// Bir nesnenin dış kenarını merkezden gönderilen ışınlarla bulur.
+function isinKenar(seg,rgba,W,H,b,raySayisi=720){
+  const {d,T,etiket}=seg;const cx=b.cx,cy=b.cy,rMax=1.3*b.a+4;
+  const icinde=(x,y)=>{const xi=Math.round(x),yi=Math.round(y);return xi>=0&&yi>=0&&xi<W&&yi<H&&etiket[yi*W+xi]===b.et;};
+  const dd=(x,y)=>{const x0=Math.max(0,Math.min(W-2,Math.floor(x))),y0=Math.max(0,Math.min(H-2,Math.floor(y)));const fx=x-x0,fy=y-y0;
+    const g=(p,q)=>d[q*W+p];return g(x0,y0)*(1-fx)*(1-fy)+g(x0+1,y0)*fx*(1-fy)+g(x0,y0+1)*(1-fx)*fy+g(x0+1,y0+1)*fx*fy;};
+  const lum=(x,y)=>{const xi=Math.max(0,Math.min(W-1,Math.round(x))),yi=Math.max(0,Math.min(H-1,Math.round(y))),i=4*(yi*W+xi);return 0.299*rgba[i]+0.587*rgba[i+1]+0.114*rgba[i+2];};
+  const dIc=b.ortD,dDis=seg.arkaD,L90=dDis+0.9*(dIc-dDis),L10=dDis+0.1*(dIc-dDis);
+  const nokta=[],genislik=[],halka=[];let kenaraDegen=false;
+  for(let k=0;k<raySayisi;k++){const a=2*Math.PI*k/raySayisi,ux=Math.cos(a),uy=Math.sin(a);let son=-1;
+    for(let r=0;r<=rMax;r+=0.5){if(icinde(cx+r*ux,cy+r*uy))son=r;}
+    if(son<0)continue;
+    let rk=son;for(let r=son+1.5;r>son-1.5;r-=0.05){const g1=dd(cx+(r-0.05)*ux,cy+(r-0.05)*uy),g2=dd(cx+r*ux,cy+r*uy);
+      if(g1>=T&&g2<T){rk=r-0.05+0.05*(g1-T)/(g1-g2);break;}}
+    const x=cx+rk*ux,y=cy+rk*uy;if(x<3||y<3||x>W-4||y>H-4)kenaraDegen=true;nokta.push([x,y]);
+    if(k%6===0){ // kenar genişliği (bulanıklık) ve kenarın hemen dışındaki parlaklık (gölge)
+      let r90=null,r10=null;for(let r=rk-10;r<=rk+10;r+=0.25){const v=dd(cx+r*ux,cy+r*uy);if(v>=L90)r90=r;if(r10===null&&r90!==null&&r>r90&&v<=L10)r10=r;}
+      if(r90!==null&&r10!==null)genislik.push(r10-r90);
+      let t=0;for(let r=rk+5;r<=rk+15;r+=2)t+=lum(cx+r*ux,cy+r*uy);halka.push(t/6);}}
+  const med=a=>{if(!a.length)return null;const s=[...a].sort((p,q)=>p-q);return s[s.length>>1];};
+  return {nokta,merkez:[cx,cy],kenaraDegen,bulaniklik:med(genislik),halkaParlak:med(halka)};}
+// Parçayı ve (varsa) yuvarlak referans nesneyi (madeni para) bulur.
+function kenarBul(rgba,W,H,raySayisi=720,secenek={}){
+  const seg=bolutle(rgba,W,H);if(!seg.bil.length||seg.bil[0].n<500)return null;
+  const yuvarlak=b=>b.oran>0.8&&b.doluluk>0.88&&b.doluluk<1.12&&b.n>0.0005*W*H;
+  let parca=seg.bil[0],ref=null;
+  const aday=seg.bil.filter(b=>b!==parca&&yuvarlak(b));
+  if(aday.length)ref=aday[0];
+  if(secenek.parcaKucuk&&ref){const t=parca;parca=ref;ref=t;}
+  const P=isinKenar(seg,rgba,W,H,parca,raySayisi);
+  // ışık: arka planın dört kenar bandının parlaklık farkı
+  const lum=i=>0.299*rgba[4*i]+0.587*rgba[4*i+1]+0.114*rgba[4*i+2];const yan=[0,0,0,0],say=[0,0,0,0];
+  for(let x=0;x<W;x+=4)for(let y=0;y<Math.min(20,H);y+=2){yan[0]+=lum(y*W+x);say[0]++;yan[1]+=lum((H-1-y)*W+x);say[1]++;}
+  for(let y=0;y<H;y+=4)for(let x=0;x<Math.min(20,W);x+=2){yan[2]+=lum(y*W+x);say[2]++;yan[3]+=lum(y*W+W-1-x);say[3]++;}
+  const yanlar=yan.map((v,i)=>v/say[i]),arkaLum=(yanlar[0]+yanlar[1]+yanlar[2]+yanlar[3])/4;
+  const sonuc={nokta:P.nokta,merkez:P.merkez,kenaraDegen:P.kenaraDegen,bulaniklik:P.bulaniklik,
+    kontrast:parca.ortD-seg.arkaD,isikFarki:Math.max(...yanlar)-Math.min(...yanlar),golge:arkaLum-(P.halkaParlak??arkaLum),
+    parca:{cx:parca.cx,cy:parca.cy,a:parca.a,b:parca.b},esik:seg.T,arkaPlan:seg.bg,referans:null};
+  if(ref){const R=isinKenar(seg,rgba,W,H,ref,360);
+    sonuc.referans={nokta:R.nokta,merkez:R.merkez,a:ref.a,b:ref.b,oran:ref.oran,aci:ref.aci,egiklik:Math.acos(Math.min(1,ref.oran))*180/Math.PI,kenaraDegen:R.kenaraDegen};}
+  return sonuc;}
+// Eğikliği düzelt: referansın küçük ekseni yönünde a/b oranında germe (küçük açılarda afin yaklaşım).
+function egiklikDuzelt(noktalar,ref){const u=[-Math.sin(ref.aci),Math.cos(ref.aci)],k=ref.a/ref.b,c=ref.merkez;
+  return noktalar.map(p=>{const dx=p[0]-c[0],dy=p[1]-c[1],t=(dx*u[0]+dy*u[1])*(k-1);return [p[0]+t*u[0],p[1]+t*u[1]];});}
+function ornekle(nokta,N){const M=nokta.length,out=[];for(let i=0;i<N;i++)out.push(nokta[Math.floor(i*M/N)]);return out;}
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const fmt=(v,d=3)=>(+v).toFixed(d).replace('.',',');
+const uz=v=>v<0.1?fmt(v*1000,1)+' µm':fmt(v)+' mm';
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function ekran(id){document.querySelectorAll('.ekran').forEach(e=>e.classList.toggle('acik',e.id===id));window.scrollTo(0,0);}
+// Ayarları hatırla
+try{const a=JSON.parse(localStorage.getItem('sygAyar')||'{}');for(const k of ['ad','paraCap','nokta'])if(a[k]!=null)$(k).value=a[k];for(const k of ['parcaKucuk','otoCek'])if(a[k]!=null)$(k).checked=a[k];}catch(e){}
+function ayarSakla(){try{localStorage.setItem('sygAyar',JSON.stringify({ad:$('ad').value,paraCap:$('paraCap').value,nokta:$('nokta').value,parcaKucuk:$('parcaKucuk').checked,otoCek:$('otoCek').checked}));}catch(e){}}
+
+// ===== Eğim sensörü =====
+let egim=null,sensorVar=false;const gecmis=[];
+function yon(e){if(e.beta==null||e.gamma==null)return;sensorVar=true;const b=e.beta*Math.PI/180,g=e.gamma*Math.PI/180;
+  const t=Math.acos(Math.max(-1,Math.min(1,Math.cos(b)*Math.cos(g))))*180/Math.PI;egim={t,b:e.beta,g:e.gamma};
+  const z=performance.now();gecmis.push({z,b:e.beta,g:e.gamma});while(gecmis.length&&z-gecmis[0].z>700)gecmis.shift();}
+function oynama(){const z=performance.now();if(gecmis.length&&z-gecmis[gecmis.length-1].z>500)return 0;if(gecmis.length<3)return 99;const bs=gecmis.map(x=>x.b),gs=gecmis.map(x=>x.g);return Math.max(Math.max(...bs)-Math.min(...bs),Math.max(...gs)-Math.min(...gs));}
+
+// ===== Kamera =====
+let akim=null,canliZaman=null,sonCanli=null,hazirSure=0,cekiliyor=false,canliDurum=[];
+const kucuk=document.createElement('canvas'),kctx=kucuk.getContext('2d',{willReadFrequently:true});
+async function kameraBaslat(){ayarSakla();$('girisDurum').textContent='';
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function')await DeviceOrientationEvent.requestPermission();}catch(e){}
+  window.addEventListener('deviceorientation',yon);
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('girisDurum').textContent='Bu tarayıcı kameraya erişemiyor. Sayfayı https adresinden, Chrome ya da Safari ile açın.';return;}
+  try{akim=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false});}
+  catch(e){$('girisDurum').textContent='Kamera açılamadı: '+(e&&e.name==='NotAllowedError'?'izin verilmedi. Tarayıcı ayarlarından kamera iznini açın.':'bu cihazda kullanılamıyor.');return;}
+  const v=$('video');v.srcObject=akim;try{await v.play();}catch(e){}
+  ekran('ekKamera');hazirSure=0;canliZaman=setInterval(canliKontrol,350);requestAnimationFrame(ortuCiz);}
+function kameraKapat(){clearInterval(canliZaman);canliZaman=null;if(akim){akim.getTracks().forEach(t=>t.stop());akim=null;}}
+function canliKontrol(){const v=$('video');if(!v.videoWidth||cekiliyor)return;
+  const m=Math.min(1,480/Math.max(v.videoWidth,v.videoHeight));kucuk.width=Math.round(v.videoWidth*m);kucuk.height=Math.round(v.videoHeight*m);
+  kctx.drawImage(v,0,0,kucuk.width,kucuk.height);const W=kucuk.width,H=kucuk.height;let k=null;
+  try{k=kenarBul(kctx.getImageData(0,0,W,H).data,W,H,120,{parcaKucuk:$('parcaKucuk').checked});}catch(e){k=null;}
+  sonCanli={k,W,H,carpan:1/m};const L=[];
+  if(!sensorVar)L.push(['Düzlük','yok','Bu cihazda eğim sensörü okunamadı; düzlüğü para kontrol edecek.']);
+  else{const t=egim.t;L.push(['Düzlük',t<1.5?'iyi':t<3?'dikkat':'kotu',t<1.5?'':'Telefonu yere paralel tutun ('+fmt(t,1)+'°).']);}
+  if(sensorVar){const o=oynama();L.push(['Sabitlik',o<0.5?'iyi':o<1.5?'dikkat':'kotu',o<0.5?'':'Telefonu sabit tutun.']);}
+  if(!k)L.push(['Parça','kotu','Parça bulunamadı. Zemin düz ve parçadan farklı renkte olmalı.']);
+  else{const oran=2*k.parca.a/Math.min(W,H);L.push(['Parça','iyi','']);
+    if(k.kenaraDegen||(k.referans&&k.referans.kenaraDegen))L.push(['Kadraj','kotu','Parça ya da para kadrajın kenarına değiyor. Biraz uzaklaşın.']);
+    else if(oran<0.3)L.push(['Kadraj','dikkat','Parça küçük görünüyor. Telefonu yaklaştırın.']);
+    else if(oran>0.8)L.push(['Kadraj','dikkat','Parça çok büyük; para da sığacak kadar uzaklaşın.']);
+    else L.push(['Kadraj','iyi','']);
+    L.push(['Para',k.referans?'iyi':'kotu',k.referans?'':'Referans para görünmüyor. Parçanın yanına koyun.']);
+    L.push(['Kontrast',k.kontrast>=100?'iyi':k.kontrast>=40?'dikkat':'kotu',k.kontrast>=100?'':'Parça zeminden zor ayrılıyor; farklı renkte zemin kullanın.']);}
+  canliDurum=L;const hazir=L.every(x=>x[1]==='iyi'||x[1]==='yok');
+  $('cipler').innerHTML=L.map(x=>`<span class="cip"><i class="${x[1]}"></i>${x[0]}</span>`).join('');
+  const ilk=L.find(x=>x[1]==='kotu')||L.find(x=>x[1]==='dikkat');
+  $('ipucu').textContent=ilk?ilk[2]:($('otoCek').checked?'Harika, sabit tutun…':'Hazır, çekebilirsiniz.');
+  $('deklansor').classList.toggle('hazir',hazir);
+  if(hazir){hazirSure+=350;if($('otoCek').checked){const kalan=Math.max(0,1050-hazirSure);$('sayac').textContent=kalan?'çekiliyor…':'';if(!kalan)cek(false);}}
+  else{hazirSure=0;$('sayac').textContent='';}}
+function ortuCiz(){if(!akim)return;const c=$('ortu'),v=$('video'),dpr=window.devicePixelRatio||1,cw=c.clientWidth,ch=c.clientHeight;
+  if(c.width!==Math.round(cw*dpr)){c.width=Math.round(cw*dpr);c.height=Math.round(ch*dpr);}
+  const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,cw,ch);
+  if(sonCanli&&sonCanli.k&&v.videoWidth){const s=Math.min(cw/v.videoWidth,ch/v.videoHeight),ox=(cw-v.videoWidth*s)/2,oy=(ch-v.videoHeight*s)/2,f=sonCanli.carpan*s;
+    const ciz=(n,renk)=>{g.strokeStyle=renk;g.lineWidth=3;g.beginPath();n.forEach((p,i)=>{const x=p[0]*f+ox,y=p[1]*f+oy;i?g.lineTo(x,y):g.moveTo(x,y);});g.closePath();g.stroke();};
+    const iyi=$('deklansor').classList.contains('hazir');ciz(sonCanli.k.nokta,iyi?'#1e9e57':'#ff4f00');if(sonCanli.k.referans)ciz(sonCanli.k.referans.nokta,'#4fa3ff');}
+  if(egim){const k=22/8,x=31+Math.max(-22,Math.min(22,egim.g*k)),y=31+Math.max(-22,Math.min(22,egim.b*k));const kb=$('kabarcik');kb.setAttribute('cx',x);kb.setAttribute('cy',y);
+    kb.setAttribute('fill',egim.t<1.5?'#1e9e57':egim.t<3?'#e0a020':'#d63a2b');$('egimYazi').textContent=fmt(egim.t,1)+'°';}
+  else $('egimYazi').textContent='–';
+  requestAnimationFrame(ortuCiz);}
+async function cek(){if(cekiliyor||!akim)return;cekiliyor=true;$('ipucu').textContent='Fotoğraf çekiliyor…';
+  const v=$('video'),sensorEgim=sensorVar&&egim?egim.t:null;let bmp=null;
+  try{if('ImageCapture' in window){const ic=new ImageCapture(akim.getVideoTracks()[0]);let bl;try{bl=await ic.takePhoto({fillLightMode:'off'});}catch(e){bl=await ic.takePhoto();}bmp=await createImageBitmap(bl);}}catch(e){bmp=null;}
+  const w=bmp?bmp.width:v.videoWidth,h=bmp?bmp.height:v.videoHeight,m=Math.min(1,2000/Math.max(w,h)),c=document.createElement('canvas');
+  c.width=Math.round(w*m);c.height=Math.round(h*m);c.getContext('2d').drawImage(bmp||v,0,0,c.width,c.height);
+  const canliOzet=canliDurum.map(x=>x[0]+':'+x[1]).join(' ');kameraKapat();cekiliyor=false;olc(c,{sensorEgim,kaynak:'kamera',canliOzet});}
+
+// ===== Ölçüm =====
+let sonOlcum=null;
+function olc(c,meta){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFrequently:true});ekran('ekSonuc');$('kaydet').disabled=true;
+  const hata=m=>{$('sonucHukum').className='hukum kotu';$('sonucHukum').innerHTML='<b>Ölçülemedi</b>'+esc(m);$('sonucSyg').textContent='–';$('sonucTablo').innerHTML='';$('sonucKalite').innerHTML='';
+    const f=$('sonucFoto');f.width=W;f.height=H;f.getContext('2d').drawImage(c,0,0);sonOlcum=null;};
+  let k=null;try{k=kenarBul(g.getImageData(0,0,W,H).data,W,H,720,{parcaKucuk:$('parcaKucuk').checked});}catch(e){}
+  if(!k)return hata('Parça bulunamadı. Zemin düz ve parçadan belirgin farklı renkte olmalı.');
+  const ref=k.referans;if(!ref)return hata('Referans para bulunamadı. Parayı parçanın yanına, ona değmeyecek şekilde koyun.');
+  const Dp=+$('paraCap').value;if(!(Dp>0))return hata('Referans paranın çapını girin.');
+  const N=+$('nokta').value,pxHam=ornekle(k.nokta,N),px=egiklikDuzelt(pxHam,ref),rl=lsc(egiklikDuzelt(ref.nokta,ref)),s=Dp/(2*rl.yaricap);
+  const mm=px.map(p=>[p[0]*s,-p[1]*s]),S=syg(mm),L=lsc(mm),Z=mzc(mm),K=kumpas(mm),pxmm=1/s,D=2*L.yaricap;
+  // Çekim kontrolü (masaüstü analizörle aynı eşikler)
+  const Q=[],q=(a,d,m)=>Q.push([a,d,m]);
+  if(k.kenaraDegen)q('Kadraj','kotu','Parça kadrajın kenarına değiyor.');else q('Kadraj','iyi','Parça kadrajın içinde.');
+  q('Çözünürlük',pxmm<8?'kotu':pxmm<14?'dikkat':'iyi',`1 mm = ${fmt(pxmm,1)} piksel`+(pxmm<14?'; telefonu yaklaştırın.':'.'));
+  const bl=k.bulaniklik;q('Netlik',bl==null?'yok':bl>7?'kotu':bl>4?'dikkat':'iyi',bl==null?'Ölçülemedi.':`Kenar ${fmt(bl,1)} piksel genişliğinde.`);
+  q('Kontrast',k.kontrast<40?'kotu':k.kontrast<100?'dikkat':'iyi',k.kontrast<100?'Kontrast düşük.':'Parça zeminden iyi ayrılıyor.');
+  q('Gölge',k.golge>10?'dikkat':'iyi',k.golge>10?'Parçanın etrafında gölge olabilir.':'Gölge yok.');
+  q('Aydınlatma',!k.kenaraDegen&&k.isikFarki>40?'dikkat':'iyi',!k.kenaraDegen&&k.isikFarki>40?'Zeminin aydınlığı düzensiz.':'Zemin düzgün aydınlatılmış.');
+  const e=ref.egiklik;q('Eğiklik (para)',ref.kenaraDegen?'dikkat':e>8?'kotu':e>2?'dikkat':'iyi',`Para ${fmt(e,1)}° eğiklik gösteriyor; sonuçlar buna göre düzeltildi.`);
+  if(meta.sensorEgim!=null)q('Eğim (sensör)',meta.sensorEgim<1.5?'iyi':meta.sensorEgim<3?'dikkat':'kotu',`Çekim anında telefon ${fmt(meta.sensorEgim,1)}° eğikti.`);
+  const pk=S.deger/s;if(pk<2)q('Çözünürlük sınırı','dikkat',`SYG ${fmt(pk,2)} piksel; sonucu "${fmt(2*s,2)} mm'den küçük" diye raporlayın.`);
+  const genel=Q.some(x=>x[1]==='kotu')?'kotu':Q.some(x=>x[1]==='dikkat')?'dikkat':'iyi';
+  sonOlcum={tarih:new Date().toLocaleString('tr-TR'),ad:$('ad').value.trim(),kaynak:meta.kaynak,N:mm.length,paraCap:Dp,pxmm,cap:D,syg:S.deger,lsc:L.deger,mzc:Z.deger,kumpas:K.deger,
+    goreli:1000*S.deger/D,mzcFark:S.deger>1e-9?100*(S.deger-Z.deger)/S.deger:0,paraEgim:e,sensorEgim:meta.sensorEgim,genel,uyarilar:Q.filter(x=>x[1]==='kotu'||x[1]==='dikkat').map(x=>x[0]+': '+x[2]).join(' | '),
+    noktalar:mm.map((p,i)=>[+p[0].toFixed(4),+p[1].toFixed(4),+S.sapmalar[i].toFixed(5)])};
+  // Fotoğraf + kenar çizimi
+  const f=$('sonucFoto');f.width=W;f.height=H;const fg=f.getContext('2d');fg.drawImage(c,0,0);const lw=Math.max(2,W/400);
+  fg.fillStyle='#ff4f00';for(const p of pxHam){fg.beginPath();fg.arc(p[0],p[1],lw,0,2*Math.PI);fg.fill();}
+  fg.fillStyle='#4fa3ff';for(const p of ref.nokta.filter((_,i)=>i%3===0)){fg.beginPath();fg.arc(p[0],p[1],lw*0.8,0,2*Math.PI);fg.fill();}
+  const metin={iyi:['Ölçüm koşulları iyi','Sonuç güvenilir.'],dikkat:['Dikkat','Sarı uyarıları kayıtta not edin ya da yeniden çekin.'],kotu:['Yeniden çekin','Kırmızı uyarılar sonucu bozuyor.']}[genel];
+  $('sonucHukum').className='hukum '+genel;$('sonucHukum').innerHTML=`<b>${metin[0]}</b>${metin[1]}`;
+  $('sonucSyg').innerHTML=S.deger<0.1?fmt(S.deger*1000,1)+'<small>µm</small>':fmt(S.deger)+'<small>mm</small>';
+  const r=[['LSC (en küçük kareler)',uz(L.deger)],['MZC (minimum bölge)',uz(Z.deger)],['Kumpas (6 yön)',uz(K.deger)],['Göreli yuvarlaklık',fmt(sonOlcum.goreli,1)+' ‰'],['MZC farkı',fmt(sonOlcum.mzcFark,1)+' %'],['Ortalama çap',fmt(D,2)+' mm'],['Ölçek',fmt(pxmm,1)+' piksel/mm']];
+  $('sonucTablo').innerHTML=r.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('');
+  $('sonucKalite').innerHTML=Q.map(x=>`<div><i class="${x[1]}"></i><span><b>${x[0]}</b> · ${esc(x[2])}</span></div>`).join('');
+  sonFoto=c;$('kaydet').disabled=false;$('kaydet').textContent='Kaydet';}
+let sonFoto=null;
+
+// ===== Kayıtlar (IndexedDB) =====
+let idb=null;
+function dbAc(){return new Promise(res=>{try{const r=indexedDB.open('sygKamera',1);r.onupgradeneeded=()=>r.result.createObjectStore('olcumler',{keyPath:'id',autoIncrement:true});
+  r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);}catch(e){res(null);}});}
+function islem(mod,f){return new Promise((res,rej)=>{if(!idb)return rej('yok');const t=idb.transaction('olcumler',mod),st=t.objectStore('olcumler'),r=f(st);t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error);});}
+const tumu=()=>islem('readonly',st=>st.getAll());
+async function sayGuncelle(){try{const a=await tumu();$('kayitSay').textContent=a.length?'('+a.length+')':'';}catch(e){}}
+(async()=>{idb=await dbAc();sayGuncelle();})();
+$('kaydet').addEventListener('click',async()=>{if(!sonOlcum||!sonFoto)return;$('kaydet').disabled=true;
+  const foto=await new Promise(r=>sonFoto.toBlob(r,'image/jpeg',0.88));const t=document.createElement('canvas'),m=160/Math.max(sonFoto.width,sonFoto.height);
+  t.width=Math.round(sonFoto.width*m);t.height=Math.round(sonFoto.height*m);t.getContext('2d').drawImage($('sonucFoto'),0,0,t.width,t.height);
+  try{await islem('readwrite',st=>st.add(Object.assign({},sonOlcum,{foto,kucuk:t.toDataURL('image/jpeg',0.7)})));$('kaydet').textContent='Kaydedildi';sayGuncelle();}
+  catch(e){$('kaydet').disabled=false;$('kaydet').textContent='Kaydedilemedi, tekrar dene';}});
+async function listele(){let a=[];try{a=await tumu();}catch(e){}a.reverse();$('kayitBos').style.display=a.length?'none':'';
+  $('kayitListe').innerHTML=a.map(k=>`<div class="kayit"><img src="${k.kucuk&&k.kucuk.startsWith('data:image/')?k.kucuk:''}" alt=""><div><b>${esc(k.ad||'Adsız ölçüm')}</b> <span class="small mute">${esc(k.tarih)}</span><br>
+    <span class="s">SYG ${uz(k.syg)} · MZC ${uz(k.mzc)} · ${{iyi:'iyi',dikkat:'dikkat',kotu:'yeniden çekilmeli'}[k.genel]||''}</span>
+    <div class="k"><button data-paylas="${k.id}">Fotoğrafı paylaş</button><button data-sil="${k.id}">Sil</button></div></div></div>`).join('');}
+$('kayitListe').addEventListener('click',async e=>{const p=e.target.closest('[data-paylas]'),d=e.target.closest('[data-sil]');
+  if(p){const a=await tumu(),k=a.find(x=>x.id===+p.dataset.paylas);if(!k||!k.foto)return;const ad=(k.ad||'olcum').replace(/[^\wçğıöşüÇĞİÖŞÜ-]+/g,'_')+'_'+k.id+'.jpg';const file=new File([k.foto],ad,{type:'image/jpeg'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:ad});}catch(_){}}else indir(k.foto,ad);}
+  if(d){if(d.dataset.onay!=='1'){d.dataset.onay='1';d.textContent='Emin misiniz?';return;}await islem('readwrite',st=>st.delete(+d.dataset.sil));listele();sayGuncelle();}});
+function indir(blob,ad){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=ad;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
+$('csvIndir').addEventListener('click',async()=>{const a=await tumu();if(!a.length)return;
+  const B=[['No','id'],['Tarih','tarih'],['Deney','ad'],['Kaynak','kaynak'],['Nokta','N'],['Para çapı (mm)','paraCap'],['Piksel/mm','pxmm'],['Ortalama çap (mm)','cap'],['SYG (mm)','syg'],['LSC (mm)','lsc'],['MZC (mm)','mzc'],['Kumpas (mm)','kumpas'],
+    ['Göreli (‰)','goreli'],['MZC farkı (%)','mzcFark'],['Para eğikliği (°)','paraEgim'],['Sensör eğimi (°)','sensorEgim'],['Çekim kontrolü','genel'],['Uyarılar','uyarilar']];
+  const h=v=>{if(v==null)return'';const t=typeof v==='number'?String(+v.toFixed(6)).replace('.',','):String(v);return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
+  indir(new Blob(['﻿'+[B.map(b=>b[0]).join(';'),...a.map(k=>B.map(b=>h(k[b[1]])).join(';'))].join('\n')],{type:'text/csv'}),'SYG_kamera_olcumler.csv');});
+$('hepsiniSil').addEventListener('click',async e=>{const b=e.currentTarget;if(b.dataset.onay!=='1'){b.dataset.onay='1';b.textContent='Emin misiniz? Tekrar dokunun';return;}
+  b.dataset.onay='';b.textContent='Tüm kayıtları sil';await islem('readwrite',st=>st.clear());listele();sayGuncelle();});
+
+// ===== Düğmeler =====
+$('baslat').addEventListener('click',kameraBaslat);
+$('kameraGeri').addEventListener('click',()=>{kameraKapat();ekran('ekGiris');});
+$('deklansor').addEventListener('click',()=>{if($('deklansor').classList.contains('hazir'))cek();else $('ipucu').textContent='Önce kırmızı ve sarı uyarıları giderin, ya da "Yine de çek"e dokunun.';});
+$('zorla').addEventListener('click',()=>cek());
+$('tekrar').addEventListener('click',kameraBaslat);
+$('sonucGeri').addEventListener('click',()=>ekran('ekGiris'));
+$('kayitlarAc').addEventListener('click',()=>{listele();ekran('ekKayitlar');});
+$('kayitGeri').addEventListener('click',()=>ekran('ekGiris'));
+$('galeri').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;ayarSakla();const u=URL.createObjectURL(f),im=new Image();
+  im.onload=()=>{const m=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*m);c.height=Math.round(im.naturalHeight*m);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);olc(c,{sensorEgim:null,kaynak:'galeri'});};
+  im.onerror=()=>{$('girisDurum').textContent='Fotoğraf açılamadı.';};im.src=u;e.target.value='';});
+}
+</script>
+</body>
+</html>
