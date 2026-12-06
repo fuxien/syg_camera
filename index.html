@@ -346,7 +346,7 @@ function olc(c,meta){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFre
   const Q=[],q=(a,d,m)=>Q.push([a,d,m]);
   if(k.kenaraDegen)q('Kadraj','kotu','Parça kadrajın kenarına değiyor.');else q('Kadraj','iyi','Parça kadrajın içinde.');
   q('Çözünürlük',pxmm<8?'kotu':pxmm<14?'dikkat':'iyi',`1 mm = ${fmt(pxmm,1)} piksel`+(pxmm<14?'; telefonu yaklaştırın.':'.'));
-  const bl=k.bulaniklik;q('Netlik',bl==null?'yok':bl>7?'kotu':bl>4?'dikkat':'iyi',bl==null?'Ölçülemedi.':`Kenar ${fmt(bl,1)} piksel genişliğinde.`);
+  const bl=k.bulaniklik,blm=bl==null?null:bl/pxmm;q('Netlik',bl==null?'yok':blm>0.5?'kotu':blm>0.3?'dikkat':'iyi',bl==null?'Ölçülemedi.':`Kenar geçişi ${fmt(bl,1)} piksel = ${fmt(blm,2)} mm`+(blm>0.3?' (sınır 0,30 mm). Odağı, ışığı ve sabitliği kontrol edin.':'.'));
   q('Kontrast',k.kontrast<40?'kotu':k.kontrast<100?'dikkat':'iyi',k.kontrast<100?'Kontrast düşük.':'Parça zeminden iyi ayrılıyor.');
   q('Gölge',k.golge>10?'dikkat':'iyi',k.golge>10?'Parçanın etrafında gölge olabilir.':'Gölge yok.');
   q('Aydınlatma',!k.kenaraDegen&&k.isikFarki>40?'dikkat':'iyi',!k.kenaraDegen&&k.isikFarki>40?'Zeminin aydınlığı düzensiz.':'Zemin düzgün aydınlatılmış.');
