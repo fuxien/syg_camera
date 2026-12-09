@@ -37,7 +37,7 @@ h2{font-size:20px;margin:18px 0 8px}
 <div class="kart">
 <label for="ad">Deney adı</label><input id="ad" placeholder="ör. P2 foto1" autocomplete="off">
 <div class="satir2">
-<div><label for="olcekKaynak">Ölçek nereden?</label><select id="olcekKaynak"><option value="parca">Parça çapı</option><option value="para">Referans/option></select></div>
+<div><label for="olcekKaynak">Ölçek nereden?</label><select id="olcekKaynak"><option value="parca">Parça çapı</option><option value="para">Referans disk / para</option></select></div>
 <div id="parcaCapKutu"><label for="parcaCap">Parça çapı, kumpas (mm)</label><input id="parcaCap" type="number" inputmode="decimal" step="0.01" placeholder="ör. 40,12"></div>
 <div id="paraCapKutu"><label for="paraCap">Referans çapı (mm)</label><input id="paraCap" type="number" inputmode="decimal" step="0.01" value="26"></div>
 <div><label for="tol">Tolerans (mm, isteğe bağlı)</label><input id="tol" type="number" inputmode="decimal" step="0.01" placeholder="ör. 0,3"></div>
@@ -86,6 +86,7 @@ h2{font-size:20px;margin:18px 0 8px}
 <div class="ust">
 <div class="terazi"><svg viewBox="0 0 62 62" aria-label="Su terazisi"><circle cx="31" cy="31" r="29" fill="#0008" stroke="#fff6" stroke-width="2"/><circle cx="31" cy="31" r="7" fill="none" stroke="#fff" stroke-width="1.5"/><circle id="kabarcik" cx="31" cy="31" r="6" fill="var(--mute)"/></svg>
 <div><b id="egimYazi">–</b><div class="small" style="color:#ddd">eğim</div></div></div>
+<button id="fener" style="min-height:40px;background:#0008;border-color:#fff3;display:none">Fener: kapalı</button>
 <button id="kameraGeri" style="min-height:40px;background:#0008;border-color:#fff3">Kapat</button>
 </div>
 <div class="alt">
@@ -180,12 +181,22 @@ function otsu(gray){const h=new Float64Array(256);for(const v of gray)h[v]++;con
   let sB=0,wB=0,best=0,T=128;for(let t=0;t<256;t++){wB+=h[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*h[t];
     const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)**2;if(v>best){best=v;T=t;}}return T+0.5;}
 // Görüntüyü arka plan / nesneler olarak ayırır.
+// Gölge bastırma: gölge, zeminin aynı renkte ama daha karanlık hâlidir. Uzaklığı renk tonu (kromatiklik)
+// ve "gölgeden bile koyu / zeminden parlak" parlaklık farkıyla ölçeriz; gölgeli zemin arka plan sayılır.
+const GOLGE={acik:true,kmin:0.5};
 function bolutle(rgba,W,H){
   const kr=[],kg=[],kb=[];const ekle=i=>{kr.push(rgba[4*i]);kg.push(rgba[4*i+1]);kb.push(rgba[4*i+2]);};
   for(let x=0;x<W;x+=2){ekle(x);ekle((H-1)*W+x);}for(let y=0;y<H;y+=2){ekle(y*W);ekle(y*W+W-1);}
-  const ort=a=>{a.sort((p,q)=>p-q);return a[a.length>>1];};const bg=[ort(kr),ort(kg),ort(kb)];
+  const ort=a=>{a.sort((p,q)=>p-q);return a[a.length>>1];};let bg=[ort(kr.slice()),ort(kg.slice()),ort(kb.slice())];
   const d=new Uint8Array(W*H);
-  for(let i=0;i<W*H;i++){const v=Math.hypot(rgba[4*i]-bg[0],rgba[4*i+1]-bg[1],rgba[4*i+2]-bg[2]);d[i]=v>255?255:v;}
+  const Ib=bg[0]+bg[1]+bg[2]+1,cb=[bg[0]/Ib,bg[1]/Ib,bg[2]/Ib],LK=-Math.log(GOLGE.kmin);
+  for(let i=0;i<W*H;i++){const R=rgba[4*i],G=rgba[4*i+1],B=rgba[4*i+2];let v;
+    if(GOLGE.acik){const I=R+G+B+1,rho=I/Ib;
+      const dc=600*Math.hypot(R/I-cb[0],G/I-cb[1],B/I-cb[2]);
+      const lr=Math.abs(Math.log(rho)),dl=lr>LK?(lr-LK)*300:0;
+      v=dc>dl?dc:dl;}
+    else v=Math.hypot(R-bg[0],G-bg[1],B-bg[2]);
+    d[i]=v>255?255:v;}
   const T=otsu(d);
   const arka=new Uint8Array(W*H),yigin=new Int32Array(W*H);let sp=0;
   const it=i=>{if(!arka[i]&&d[i]<T){arka[i]=1;yigin[sp++]=i;}};
@@ -228,6 +239,19 @@ function isinKenar(seg,rgba,W,H,b,raySayisi=720){
   return {nokta,merkez:[cx,cy],kenaraDegen,bulaniklik:med(genislik),halkaParlak:med(halka)};}
 // Parçayı ve (varsa) yuvarlak referans nesneyi (madeni para) bulur.
 function kenarBul(rgba,W,H,raySayisi=720,secenek={}){
+  // İki bölütleme: gölge bastırmalı (renk tonu) ve klasik (renk farkı). Gölge parçaya yapışınca dış kenarda
+  // hilal biçiminde bir şişkinlik yaratır ve yuvarlaklık hatasını büyütür; bu yüzden ikisi de geçerliyse
+  // yuvarlaklık hatası (LSC/R) küçük olanı seçeriz. Canlı önizlemede yalnız gölge bastırmalı kullanılır.
+  const acik0=GOLGE.acik,deneme=[];
+  try{for(const ac of (secenek.ikisi?[true,false]:[acik0,!acik0])){GOLGE.acik=ac;
+      const k=kenarBul1(rgba,W,H,raySayisi,secenek);if(k&&!k.bozuk&&k.nokta.length>20){k.golgeBastirma=ac;deneme.push(k);}
+      if(!secenek.ikisi&&deneme.length)break;}
+  }finally{GOLGE.acik=acik0;}
+  if(!deneme.length){GOLGE.acik=acik0;return kenarBul1(rgba,W,H,raySayisi,secenek);}
+  const puan=k=>{const P=ornekle(k.nokta,Math.min(144,k.nokta.length)),L=lsc(P);return L.deger/L.yaricap;};
+  if(deneme.length>1){deneme.forEach(k=>k.puan=puan(k));deneme.sort((a,b)=>a.puan-b.puan);deneme[0].alternatifPuan=deneme[1].puan;}
+  return deneme[0];}
+function kenarBul1(rgba,W,H,raySayisi=720,secenek={}){
   const seg=bolutle(rgba,W,H);if(!seg.bil.length||seg.bil[0].n<500)return null;
   const yuvarlak=b=>b.oran>0.8&&b.doluluk>0.88&&b.doluluk<1.12&&b.n>0.0005*W*H;
   // Parça: dairesel görünen en büyük bileşen (zemin kıvrımları, ışık lekeleri elenir)
@@ -284,7 +308,11 @@ async function kameraBaslat(){ayarSakla();$('girisDurum').textContent='';
   catch(e){$('girisDurum').textContent='Kamera açılamadı: '+(e&&e.name==='NotAllowedError'?'izin verilmedi. Tarayıcı ayarlarından kamera iznini açın.':'bu cihazda kullanılamıyor.');return;}
   const v=$('video');v.srcObject=akim;try{await v.play();}catch(e){}
   fotoUzunKenar=0;try{if('ImageCapture' in window){const pc=await new ImageCapture(akim.getVideoTracks()[0]).getPhotoCapabilities();if(pc&&pc.imageWidth&&pc.imageWidth.max)fotoUzunKenar=Math.max(pc.imageWidth.max,pc.imageHeight?pc.imageHeight.max:0);}}catch(e){}
-  ekran('ekKamera');hazirSure=0;canliZaman=setInterval(canliKontrol,350);requestAnimationFrame(ortuCiz);}
+  ekran('ekKamera');fenerHazirla();hazirSure=0;canliZaman=setInterval(canliKontrol,350);requestAnimationFrame(ortuCiz);}
+async function fenerAyarla(ac){try{const t=akim&&akim.getVideoTracks()[0];if(!t)return false;await t.applyConstraints({advanced:[{torch:ac}]});return true;}catch(e){return false;}}
+let fenerAcik=false;
+function fenerHazirla(){const b=$('fener');let var_=false;try{const t=akim.getVideoTracks()[0];const c=t.getCapabilities?t.getCapabilities():{};var_=!!c.torch;}catch(e){}
+  b.style.display=var_?'':'none';fenerAcik=false;b.textContent='Fener: kapalı';}
 function kameraKapat(){clearInterval(canliZaman);canliZaman=null;if(akim){akim.getTracks().forEach(t=>t.stop());akim=null;}}
 function canliKontrol(){const v=$('video');if(!v.videoWidth||cekiliyor)return;
   const m=Math.min(1,480/Math.max(v.videoWidth,v.videoHeight));kucuk.width=Math.round(v.videoWidth*m);kucuk.height=Math.round(v.videoHeight*m);
@@ -327,7 +355,7 @@ function ortuCiz(){if(!akim)return;const c=$('ortu'),v=$('video'),dpr=window.dev
   requestAnimationFrame(ortuCiz);}
 async function cek(){if(cekiliyor||!akim)return;cekiliyor=true;$('ipucu').textContent='Fotoğraf çekiliyor…';
   const v=$('video'),sensorEgim=sensorVar&&egim?egim.t:null;let bmp=null;
-  try{if('ImageCapture' in window){const ic=new ImageCapture(akim.getVideoTracks()[0]);let bl;try{bl=await ic.takePhoto({fillLightMode:'off'});}catch(e){bl=await ic.takePhoto();}bmp=await createImageBitmap(bl);}}catch(e){bmp=null;}
+  try{if('ImageCapture' in window){const ic=new ImageCapture(akim.getVideoTracks()[0]);let bl;try{bl=await ic.takePhoto({fillLightMode:fenerAcik?'flash':'off'});}catch(e){bl=await ic.takePhoto();}bmp=await createImageBitmap(bl);}}catch(e){bmp=null;}
   const w=bmp?bmp.width:v.videoWidth,h=bmp?bmp.height:v.videoHeight,m=Math.min(1,4000/Math.max(w,h)),c=document.createElement('canvas');
   c.width=Math.round(w*m);c.height=Math.round(h*m);c.getContext('2d').drawImage(bmp||v,0,0,c.width,c.height);
   const canliOzet=canliDurum.map(x=>x[0]+':'+x[1]).join(' ');kameraKapat();cekiliyor=false;olc(c,{sensorEgim,kaynak:'kamera',canliOzet,hamBoyut:w+'×'+h});}
@@ -391,7 +419,7 @@ let sonOlcum=null;
 function olc(c,meta){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFrequently:true});ekran('ekSonuc');$('kaydet').disabled=true;
   const hata=m=>{$('sonucHukum').className='hukum kotu';$('sonucHukum').innerHTML='<b>Ölçülemedi</b>'+esc(m);$('sonucSyg').textContent='–';$('sonucTablo').innerHTML='';$('sonucKalite').innerHTML='';$('sonucYorum').innerHTML='';
     const f=$('sonucFoto');f.width=W;f.height=H;f.getContext('2d').drawImage(c,0,0);sonOlcum=null;};
-  let k=null;try{k=kenarBul(g.getImageData(0,0,W,H).data,W,H,720,{parcaKucuk:refMod()&&$('parcaKucuk').checked});}catch(e){}
+  let k=null;try{k=kenarBul(g.getImageData(0,0,W,H).data,W,H,720,{ikisi:true,parcaKucuk:refMod()&&$('parcaKucuk').checked});}catch(e){}
   if(k&&k.bozuk)return hata('Parça zeminden ayrılamadı: bulunan şekil daireye benzemiyor. Zemindeki kıvrım, desen ya da ışık lekesi parçayla karıştı. Düz, mat, tek renkli bir kağıt ya da karton kullanın; parçanın dış kenarıyla zıt renkte olsun (koyu kenarlı parçaya beyaz, açık renkli parçaya siyah).');
   if(!k)return hata('Parça bulunamadı. Zemin düz ve parçadan belirgin farklı renkte olmalı.');
   const RM=refMod(),ref=RM?k.referans:null;if(RM&&!ref)return hata('Referans para bulunamadı. Parayı parçanın yanına, ona değmeyecek şekilde koyun.');
@@ -405,7 +433,8 @@ function olc(c,meta){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFre
   q('Çözünürlük',pxmm<8?'kotu':pxmm<14?'dikkat':'iyi',`1 mm = ${fmt(pxmm,1)} piksel`+(pxmm<14?'; telefonu yaklaştırın.':'.'));
   const bl=k.bulaniklik,blm=bl==null?null:bl/pxmm;q('Netlik',bl==null?'yok':blm>0.5?'kotu':blm>0.3?'dikkat':'iyi',bl==null?'Ölçülemedi.':`Kenar geçişi ${fmt(bl,1)} piksel = ${fmt(blm,2)} mm`+(blm>0.3?' (sınır 0,30 mm). Odağı, ışığı ve sabitliği kontrol edin.':'.'));
   q('Kontrast',k.kontrast<40?'kotu':k.kontrast<100?'dikkat':'iyi',k.kontrast<100?'Kontrast düşük.':'Parça zeminden iyi ayrılıyor.');
-  q('Gölge',k.golge>10?'dikkat':'iyi',k.golge>10?'Parçanın etrafında gölge olabilir.':'Gölge yok.');
+  if(k.golgeBastirma&&k.golge>10)q('Gölge',k.golge>45?'dikkat':'iyi',k.golge>45?'Çok koyu gölge var; ayıklandı ama ışığı yumuşatıp yeniden çekmek daha güvenli.':'Gölge vardı; renk tonuna bakılarak parçadan ayıklandı.');
+  else q('Gölge',k.golge>10?'dikkat':'iyi',k.golge>10?'Parçanın etrafında gölge olabilir. Gri/siyah zemin ya da gri parçada gölge ayıklanamaz.':'Gölge yok.');
   q('Aydınlatma',!k.kenaraDegen&&k.isikFarki>40?'dikkat':'iyi',!k.kenaraDegen&&k.isikFarki>40?'Zeminin aydınlığı düzensiz.':'Zemin düzgün aydınlatılmış.');
   if(!RM){if(meta.sensorEgim==null)q('Eğiklik','dikkat','Galeriden yüklenen fotoğrafta eğim bilinmiyor ve referans yok; telefonun düz tutulduğundan emin olun.');}
   else if(bozuk)q('Para şekli','dikkat',`Para ${fmt(e,1)}° eğikmiş gibi basık görünüyor`+(se!=null?` ama telefon ${fmt(se,1)}° eğikti`:'')+'. Büyük olasılıkla parlama ya da gölge paranın kenarını bozuyor; bu yüzden eğiklik düzeltmesi UYGULANMADI. Mat bir referans (basılmış disk) kullanın.');
@@ -417,7 +446,7 @@ function olc(c,meta){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFre
   const pk=S.deger/s;if(pk<2)q('Çözünürlük sınırı','dikkat',`SYG ${fmt(pk,2)} piksel; sonucu "${fmt(2*s,2)} mm'den küçük" diye raporlayın.`);
   const genel=Q.some(x=>x[1]==='kotu')?'kotu':Q.some(x=>x[1]==='dikkat')?'dikkat':'iyi';
   const Y=yorumla({genel,S,L,Z,K,D,mm,mmPerPx:s,tol:+String($('tol').value).replace(',','.')||0});
-  sonOlcum={tarih:new Date().toLocaleString('tr-TR'),ad:$('ad').value.trim(),kaynak:meta.kaynak,N:mm.length,paraCap:Dp,olcekKaynak:RM?'referans':'parça çapı',pxmm,cap:D,syg:S.deger,lsc:L.deger,mzc:Z.deger,kumpas:K.deger,
+  sonOlcum={tarih:new Date().toLocaleString('tr-TR'),ad:$('ad').value.trim(),kaynak:meta.kaynak,golgeAyiklama:k.golgeBastirma?'açık':'kapalı',N:mm.length,paraCap:Dp,olcekKaynak:RM?'referans':'parça çapı',pxmm,cap:D,syg:S.deger,lsc:L.deger,mzc:Z.deger,kumpas:K.deger,
     goreli:1000*S.deger/D,mzcFark:S.deger>1e-9?100*(S.deger-Z.deger)/S.deger:0,paraEgim:e,refSapma:RM?refSap*s:null,duzeltme:duzelt?'evet':'hayır',goruntu:meta.hamBoyut||(W+'×'+H),sensorEgim:meta.sensorEgim,genel,uyarilar:Q.filter(x=>x[1]==='kotu'||x[1]==='dikkat').map(x=>x[0]+': '+x[2]).join(' | '),
     yorum:Y.veri.metin,sinif:Y.veri.sinif,baskinLob:Y.veri.baskinLob??null,lobPayi:Y.veri.lobPayi??null,kumpasPayi:Y.veri.kumpasPayi??null,tolerans:Y.veri.tolerans??null,karar:Y.veri.karar??null,
     noktalar:mm.map((p,i)=>[+p[0].toFixed(4),+p[1].toFixed(4),+S.sapmalar[i].toFixed(5)])};
@@ -461,7 +490,7 @@ $('kayitListe').addEventListener('click',async e=>{const p=e.target.closest('[da
 function indir(blob,ad){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=ad;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
 $('csvIndir').addEventListener('click',async()=>{const a=await tumu();if(!a.length)return;
   const B=[['No','id'],['Tarih','tarih'],['Deney','ad'],['Kaynak','kaynak'],['Nokta','N'],['Ölçek kaynağı','olcekKaynak'],['Ölçek çapı (mm)','paraCap'],['Piksel/mm','pxmm'],['Ortalama çap (mm)','cap'],['SYG (mm)','syg'],['LSC (mm)','lsc'],['MZC (mm)','mzc'],['Kumpas (mm)','kumpas'],
-    ['Göreli (‰)','goreli'],['MZC farkı (%)','mzcFark'],['Para eğikliği (°)','paraEgim'],['Eğiklik düzeltmesi','duzeltme'],['Referans sapması (mm)','refSapma'],['Görüntü','goruntu'],['Sensör eğimi (°)','sensorEgim'],['Sınıf','sinif'],['Baskın lob sayısı','baskinLob'],['Baskın lob payı (%)','lobPayi'],['Kumpasın gördüğü pay (%)','kumpasPayi'],['Tolerans (mm)','tolerans'],['Karar','karar'],['Yorum','yorum'],['Çekim kontrolü','genel'],['Uyarılar','uyarilar']];
+    ['Göreli (‰)','goreli'],['MZC farkı (%)','mzcFark'],['Para eğikliği (°)','paraEgim'],['Eğiklik düzeltmesi','duzeltme'],['Referans sapması (mm)','refSapma'],['Görüntü','goruntu'],['Gölge ayıklama','golgeAyiklama'],['Sensör eğimi (°)','sensorEgim'],['Sınıf','sinif'],['Baskın lob sayısı','baskinLob'],['Baskın lob payı (%)','lobPayi'],['Kumpasın gördüğü pay (%)','kumpasPayi'],['Tolerans (mm)','tolerans'],['Karar','karar'],['Yorum','yorum'],['Çekim kontrolü','genel'],['Uyarılar','uyarilar']];
   const h=v=>{if(v==null)return'';const t=typeof v==='number'?String(+v.toFixed(6)).replace('.',','):String(v);return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
   indir(new Blob(['﻿'+[B.map(b=>b[0]).join(';'),...a.map(k=>B.map(b=>h(k[b[1]])).join(';'))].join('\n')],{type:'text/csv'}),'SYG_kamera_olcumler.csv');});
 $('hepsiniSil').addEventListener('click',async e=>{const b=e.currentTarget;if(b.dataset.onay!=='1'){b.dataset.onay='1';b.textContent='Emin misiniz? Tekrar dokunun';return;}
@@ -470,6 +499,7 @@ $('hepsiniSil').addEventListener('click',async e=>{const b=e.currentTarget;if(b.
 // ===== Düğmeler =====
 function refMod(){return $('olcekKaynak').value==='para';}
 function modGoster(){const r=refMod();$('paraCapKutu').style.display=r?'':'none';$('parcaCapKutu').style.display=r?'none':'';$('parcaKucukKutu').style.display=r?'flex':'none';}
+$('fener').addEventListener('click',async()=>{const ok=await fenerAyarla(!fenerAcik);if(ok){fenerAcik=!fenerAcik;$('fener').textContent='Fener: '+(fenerAcik?'açık':'kapalı');}else $('fener').style.display='none';});
 $('olcekKaynak').addEventListener('change',()=>{modGoster();ayarSakla();});modGoster();
 $('baslat').addEventListener('click',()=>{if(!refMod()&&!(+$('parcaCap').value>0)){$('girisDurum').textContent='Önce parçanın kumpasla ölçülen çapını yazın.';return;}kameraBaslat();});
 $('kameraGeri').addEventListener('click',()=>{kameraKapat();ekran('ekGiris');});
